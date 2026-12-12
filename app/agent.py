@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Iterable, List
+from typing import Iterable, List, Optional
 
 from app.catalog import Catalog
 from app.config import MAX_RECOMMENDATIONS
-from app.guard import detect_injection, refusal_response
+from app.guard import checked_text, detect_injection, refusal_response
 from app.schemas import ChatResponse, Message, Recommendation
 
 log = logging.getLogger(__name__)
@@ -53,6 +53,17 @@ def render_shortlist(recs: List[Recommendation]) -> str:
     return "\n".join(lines + ["", CLOSING_LINE])
 
 
+def compose_reply(
+    catalog: Catalog,
+    llm_text: str,
+    recs: List[Recommendation],
+    allowed: Optional[Iterable[str]] = None,
+) -> str:
+    """Final reply: the grounding-checked LLM text, then the code-built shortlist."""
+    text = checked_text(llm_text.strip(), catalog, has_shortlist=bool(recs), allowed=allowed)
+    return f"{text}\n\n{render_shortlist(recs)}" if recs else text
+
+
 def shortlist_from_history(messages: List[Message], catalog: Catalog) -> List[Recommendation]:
     """Recover the current shortlist from the latest assistant reply that listed one.
 
@@ -86,8 +97,11 @@ class Agent:
             return refusal_response("injection", shortlist_from_history(messages, self.catalog))
 
         # Placeholder policy: always ask for context. Schema-valid, never recommends.
+        # Every non-fixed reply goes through compose_reply, so later LLM text is checked.
+        recs: List[Recommendation] = []
+        text = "Happy to help. What role are you hiring for, and what would you like to assess?"
         return ChatResponse(
-            reply="Happy to help. What role are you hiring for, and what would you like to assess?",
-            recommendations=[],
+            reply=compose_reply(self.catalog, text, recs),
+            recommendations=recs,
             end_of_conversation=False,
         )
