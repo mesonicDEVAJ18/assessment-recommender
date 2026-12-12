@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import List, Literal
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -34,3 +34,29 @@ class ChatResponse(BaseModel):
 
 class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
+
+
+class CatalogStatus(BaseModel):
+    loaded: bool
+    items: int
+
+
+class IndexStatus(BaseModel):
+    loaded: bool
+    vectors: int
+
+
+class LLMStatus(BaseModel):
+    reachable: bool
+    last_check: Optional[str] = None  # ISO-8601 UTC
+    last_success: Optional[str] = None
+    error: Optional[str] = None
+
+
+class HealthDetails(BaseModel):
+    """GET /health/details: our monitoring route. GET /health never depends on it."""
+
+    status: Literal["ok"] = "ok"
+    catalog: CatalogStatus
+    index: IndexStatus
+    llm: LLMStatus

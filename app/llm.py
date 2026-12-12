@@ -19,6 +19,7 @@ from app.config import (
     LLM_TIMEOUT_S,
     load_settings,
 )
+from app.status import note_llm_success
 
 log = logging.getLogger(__name__)
 
@@ -53,7 +54,9 @@ def embed_query(text: str) -> Optional[List[float]]:
         resp = get_embed_client().embeddings.create(
             model=EMBEDDING_MODEL, input=[text], dimensions=EMBEDDING_DIMENSIONS
         )
-        return list(resp.data[0].embedding)
+        vec = list(resp.data[0].embedding)
+        note_llm_success()
+        return vec
     except Exception as exc:  # network, auth, timeout, bad payload
         log.warning("query embedding failed, using BM25 only: %s", type(exc).__name__)
         return None

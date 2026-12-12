@@ -8,7 +8,17 @@ from fastapi import FastAPI
 
 from app.agent import FALLBACK_REPLY, Agent
 from app.catalog import get_catalog
-from app.schemas import ChatRequest, ChatResponse, HealthResponse
+from app.schemas import (
+    CatalogStatus,
+    ChatRequest,
+    ChatResponse,
+    HealthDetails,
+    HealthResponse,
+    IndexStatus,
+    LLMStatus,
+)
+from app.search import get_searcher
+from app.status import get_live_status, iso, last_llm_success
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("app")
@@ -23,6 +33,36 @@ log.info("catalog loaded: %d items", len(_agent.catalog))
 @app.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
     return HealthResponse()
+
+
+def _index_status() -> IndexStatus:
+    try:
+        index = get_searcher().vector_index()
+        if index is not None:
+            return IndexStatus(loaded=True, vectors=index.count())
+    except Exception as exc:
+        log.warning("index status unavailable: %s", exc)
+    return IndexStatus(loaded=False, vectors=0)
+
+
+@app.get("/health/details", response_model=HealthDetails)
+def health_details() -> HealthDetails:
+    # Our monitoring route; the evaluator never calls it and /health never depends on it.
+    live = get_live_status()
+    try:
+        live.refresh()
+    except Exception:
+        log.exception("live check failed")
+    return HealthDetails(
+        catalog=CatalogStatus(loaded=len(_agent.catalog) > 0, items=len(_agent.catalog)),
+        index=_index_status(),
+        llm=LLMStatus(
+            reachable=live.reachable,
+            last_check=iso(live.last_check),
+            last_success=iso(last_llm_success()),
+            error=live.error,
+        ),
+    )
 
 
 @app.post("/chat", response_model=ChatResponse)

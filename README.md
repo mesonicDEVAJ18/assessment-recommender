@@ -25,6 +25,7 @@ scripts/validate_submission.sh  # contract validator
 A stateless service: each request carries the full conversation history. The full schema is in [CONTRACT.md](CONTRACT.md).
 
 - `GET /health` returns `{"status": "ok"}`.
+- `GET /health/details` (ours, not in the contract) reports catalog and index counts and whether the LLM endpoint answers a list-models call, checked at most every 15 s. `/health` never depends on it.
 - `POST /chat` takes `{"messages": [{"role": "...", "content": "..."}]}` and returns `reply`, `recommendations` (empty or 1–10 items of `name`, `url`, `test_type`) and `end_of_conversation`.
 
 Limits: at most 8 turns per conversation, 30 seconds per call.
