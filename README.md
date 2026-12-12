@@ -45,7 +45,7 @@ These models are available on the OpenAI-compatible endpoint at `OPENAI_BASE_URL
 cp .env.example .env                      # fill in OPENAI_API_KEY and OPENAI_BASE_URL
 python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt   # bin/ on macOS/Linux
 .venv/Scripts/python -m uvicorn app.main:app --port 8000
-.venv/Scripts/python -m pytest -q         # contract tests, no LLM calls
+.venv/Scripts/python -m pytest            # parallel (xdist), 10 s timeout per test, no LLM calls
 ```
 
 With Docker (how the evaluator runs it):
