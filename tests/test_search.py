@@ -127,3 +127,72 @@ def test_newer_message_outweighs_older():
 def test_skill_matches():
     assert make_searcher().skill_matches("Spring")[0].name == "Spring (New)"
     assert make_searcher().skill_matches("GSA")[0].name == "Global Skills Assessment"
+
+
+# ---- filters (#14) ----
+
+from app.search import SearchFilters, duration_minutes  # noqa: E402
+
+JAVA8 = CATALOG.by_name("Java 8 (New)")
+OPQ_ITEM = CATALOG.by_name(OPQ)
+
+
+def test_duration_parsing():
+    assert duration_minutes("10 minutes") == 10
+    for raw in ("", "Untimed", "Variable", "TBC", "-", "N/A"):
+        assert duration_minutes(raw) is None
+
+
+def test_avoided_type_is_dropped():
+    res = make_searcher().search(["personality questionnaire OPQ"], SearchFilters(avoid_types={"p"}))
+    assert res and all("P" not in c.item.test_type.split(", ") for c in res)
+
+
+def test_explicit_add_survives_type_ban():
+    f = SearchFilters(avoid_types={"P"}, keep_urls={OPQ_ITEM.url})
+    assert OPQ in names(make_searcher().search(["OPQ"], f))
+
+
+def test_language_filter_matches_substring_and_keeps_unlisted():
+    f = SearchFilters(language="spanish")
+    res = make_searcher().search(["customer service contact center"], f, k=50)
+    assert res
+    for c in res:
+        langs = c.item.languages
+        assert not langs or any("spanish" in l.lower() for l in langs)
+
+
+def test_language_filter_drops_items_not_offered():
+    english_only = next(a for a in CATALOG.items if a.languages == ["English (USA)"])
+    assert not SearchFilters(language="French").allows(english_only)
+    no_langs = next(a for a in CATALOG.items if not a.languages)
+    assert SearchFilters(language="French").allows(no_langs)
+
+
+def test_max_duration_filter():
+    f = SearchFilters(max_minutes=20)
+    for c in make_searcher().search(["personality and reasoning tests"], f, k=50):
+        m = duration_minutes(c.item.duration)
+        assert m is None or m <= 20
+    assert not f.allows(OPQ_ITEM)  # 25 minutes
+    untimed = next(a for a in CATALOG.items if a.duration == "Untimed")
+    assert f.allows(untimed)
+
+
+def test_removed_item_never_returns_even_as_top_hit():
+    f = SearchFilters(removed_urls={JAVA8.url})
+    s = make_searcher(["Java 8 (New)"])
+    assert "Java 8 (New)" not in names(s.search(["Java 8"], f))
+    assert JAVA8 not in s.skill_matches("Java 8", f)
+    # The ban beats an explicit add.
+    assert not SearchFilters(removed_urls={JAVA8.url}, keep_urls={JAVA8.url}).allows(JAVA8)
+
+
+def test_filters_run_before_the_cut():
+    # The filtered top 20 equals the first 20 allowed items of the full ranking.
+    vectors = [a.name for a in CATALOG.items if "P" not in a.test_type][:30]
+    s, q, f = make_searcher(vectors), ["personality questionnaire"], SearchFilters(avoid_types={"P"})
+    full = [c.item for c in s.search(q, k=10_000)]
+    allowed = [a for a in full if f.allows(a)]
+    assert len(allowed) > 20 and len(full) > len(allowed)
+    assert [c.item for c in s.search(q, f)] == allowed[:20]

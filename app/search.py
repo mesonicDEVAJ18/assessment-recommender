@@ -22,10 +22,10 @@ import shutil
 import tempfile
 import threading
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence
+from typing import Callable, Dict, List, Optional, Sequence, Set
 
 from app.catalog import Assessment, Catalog, find_aliases, get_catalog
 from app.config import (
@@ -141,6 +141,52 @@ def build_query(user_texts: Sequence[str]) -> tuple[str, List[tuple[str, float]]
     return embed, parts
 
 
+@dataclass
+class SearchFilters:
+    """Hard limits from the conversation, applied to catalog fields (not embeddings).
+
+    avoid_types: letter codes the user ruled out ("no personality" -> {"P"}).
+    language: required language, matched as a substring ("Spanish" -> "Latin American Spanish").
+    max_minutes: longest acceptable duration.
+    removed_urls: items the user dropped; banned for the rest of the conversation.
+    keep_urls: items the user explicitly added; exempt from the type ban.
+    Items with no languages or no parseable duration are kept: missing data is not a "no".
+    """
+
+    avoid_types: Set[str] = field(default_factory=set)
+    language: Optional[str] = None
+    max_minutes: Optional[int] = None
+    removed_urls: Set[str] = field(default_factory=set)
+    keep_urls: Set[str] = field(default_factory=set)
+
+    def allows(self, a: Assessment) -> bool:
+        if a.url in self.removed_urls:
+            return False
+        if a.url in self.keep_urls:
+            return True
+        if self.avoid_types and set(_codes(a)) & {t.upper() for t in self.avoid_types}:
+            return False
+        if self.language and a.languages:
+            want = self.language.strip().casefold()
+            if not any(want in lang.casefold() for lang in a.languages):
+                return False
+        if self.max_minutes is not None:
+            minutes = duration_minutes(a.duration)
+            if minutes is not None and minutes > self.max_minutes:
+                return False
+        return True
+
+
+def _codes(a: Assessment) -> List[str]:
+    return [c.strip() for c in a.test_type.split(",") if c.strip()]
+
+
+def duration_minutes(duration: str) -> Optional[int]:
+    """'10 minutes' -> 10; '', 'Untimed', 'Variable', 'TBC', '-' -> None."""
+    m = re.search(r"\d+", duration or "")
+    return int(m.group()) if m else None
+
+
 @dataclass(frozen=True)
 class Candidate:
     item: Assessment
@@ -196,8 +242,17 @@ class Searcher:
         aliased = [a.entity_id for a in find_aliases(alias_text, self.catalog)]
         return aliased + [i for i in ids if i not in aliased]
 
-    def search(self, user_texts: Sequence[str], k: int = CANDIDATE_K) -> List[Candidate]:
-        """About k candidates for the conversation, best first. Never raises on embedding failure."""
+    def search(
+        self,
+        user_texts: Sequence[str],
+        filters: Optional[SearchFilters] = None,
+        k: int = CANDIDATE_K,
+    ) -> List[Candidate]:
+        """About k candidates for the conversation, best first. Never raises on embedding failure.
+
+        Filters run on the whole fused list before it is cut to k, so a ban never
+        leaves the pool short while allowed items remain.
+        """
         embed_text, parts = build_query(user_texts)
         if not parts:
             return []
@@ -207,14 +262,20 @@ class Searcher:
         b_rank = {i: r for r, i in enumerate(bm25_ids, start=1)}
         v_rank = {i: r for r, i in enumerate(vec_ids, start=1)}
         order = sorted(fused, key=lambda i: (-fused[i], b_rank.get(i, 10**6)))
+        if filters is not None:
+            order = [i for i in order if filters.allows(self._by_id[i])]
         return [
             Candidate(self._by_id[i], fused[i], b_rank.get(i), v_rank.get(i)) for i in order[:k]
         ]
 
-    def skill_matches(self, skill: str, n: int = 3) -> List[Assessment]:
+    def skill_matches(
+        self, skill: str, filters: Optional[SearchFilters] = None, n: int = 3
+    ) -> List[Assessment]:
         """Second BM25 pass for one named skill, so each skill gets its best matching test."""
-        ids = self._bm25_ids([(skill, 1.0)], skill)
-        return [self._by_id[i] for i in ids[:n]]
+        items = [self._by_id[i] for i in self._bm25_ids([(skill, 1.0)], skill)]
+        if filters is not None:
+            items = [a for a in items if filters.allows(a)]
+        return items[:n]
 
 
 @lru_cache(maxsize=1)
