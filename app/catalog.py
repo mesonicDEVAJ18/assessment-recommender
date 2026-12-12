@@ -7,6 +7,7 @@ API must resolve to an item here (CONTRACT.md: url must be a catalog `link`).
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -69,7 +70,51 @@ class Catalog:
 
     def resolve(self, name: str = "", url: str = "") -> Optional[Assessment]:
         """Map an LLM-produced (name, url) back to a real catalog item, or None."""
-        return self.by_url(url) or self.by_name(name)
+        found = self.by_url(url) or self.by_name(name)
+        if found is None and name:
+            target = ALIASES.get(name.strip().casefold())
+            found = self.by_name(target) if target else None
+        return found
+
+
+# Short names people use for one specific item (spec section 05). "OPQ" matches 20+
+# items but people mean the questionnaire; "G+" breaks apart in tokenisers; "GSA"
+# appears nowhere in the catalog. tests/test_search.py checks every target exists.
+ALIASES: Dict[str, str] = {
+    "opq": "Occupational Personality Questionnaire OPQ32r",
+    "opq32": "Occupational Personality Questionnaire OPQ32r",
+    "opq32r": "Occupational Personality Questionnaire OPQ32r",
+    "gsa": "Global Skills Assessment",
+    "g+": "SHL Verify Interactive G+",
+    "verify g+": "SHL Verify Interactive G+",
+    "verify interactive g+": "SHL Verify Interactive G+",
+    "mq": "Motivation Questionnaire MQM5",
+    "mqm5": "Motivation Questionnaire MQM5",
+    "dsi": "Dependability and Safety Instrument (DSI)",
+    "ucr": "OPQ Universal Competency Report 2.0",
+    "ucf report": "OPQ Universal Competency Report 2.0",
+    "live coding": "Smart Interview Live Coding",
+    "verify numerical": "SHL Verify Interactive – Numerical Reasoning",
+    "verify deductive": "SHL Verify Interactive – Deductive Reasoning",
+    "verify inductive": "SHL Verify Interactive - Inductive Reasoning",
+}
+
+# Longest first, so "verify g+" wins over "g+" in the same text.
+_ALIAS_RE = re.compile(
+    r"(?<![a-z0-9])("
+    + "|".join(re.escape(a) for a in sorted(ALIASES, key=len, reverse=True))
+    + r")(?![a-z0-9+])"
+)
+
+
+def find_aliases(text: str, catalog: "Catalog") -> List[Assessment]:
+    """Items named by alias in the text, in order of first mention, de-duplicated."""
+    out: List[Assessment] = []
+    for m in _ALIAS_RE.finditer(text.casefold()):
+        item = catalog.by_name(ALIASES[m.group(1)])
+        if item is not None and item not in out:
+            out.append(item)
+    return out
 
 
 def embed_text(a: Assessment) -> str:
