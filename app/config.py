@@ -25,13 +25,19 @@ EMBEDDING_DIMENSIONS = 1536  # same value for the index and every query
 # Search (spec section 05).
 EMBED_TIMEOUT_S = 2.0  # one try; on failure search falls back to BM25 alone
 EMBED_QUERY_MAX_CHARS = 1500
-CANDIDATE_K = 20
+CANDIDATE_K = 20  # candidates shown to the LLM
+POOL_K = 40  # candidates kept in code for filtering and filling the shortlist
 RRF_K = 60
 
 # Limits from CONTRACT.md section 4.
 CHAT_TIMEOUT_S = 30
-LLM_TIMEOUT_S = 20  # leave headroom under the 30 s per-call budget
+# Spec section 10: one Haiku call, 6 s, no retry, so embedding (2 s) + LLM stay near 8 s.
+LLM_TIMEOUT_S = 6.0
+LLM_MAX_TOKENS = 300
 MAX_RECOMMENDATIONS = 10
+MIN_RECOMMENDATIONS = 5  # Recall@5 scores the first five; an empty slot can only lose points
+# Search-only fallback: a first message this short with no catalog skill word is "vague".
+VAGUE_MAX_WORDS = 12
 
 
 @dataclass(frozen=True)

@@ -180,7 +180,7 @@ def shrink_assistant(text: str, catalog: Catalog) -> str:
 
 
 @lru_cache(maxsize=4)
-def _skill_vocab(catalog: Catalog) -> FrozenSet[str]:
+def skill_vocab(catalog: Catalog) -> FrozenSet[str]:
     """Distinctive words from catalog names (java, sql, excel, .net, opq32r...)."""
     words: set[str] = set()
     for a in catalog.items:
@@ -194,7 +194,7 @@ def _score(sentence: str, catalog: Catalog) -> int:
         return 3
     if _KEY_RE.search(sentence):
         return 2
-    if _skill_vocab(catalog).intersection(tokenize(sentence)):
+    if skill_vocab(catalog).intersection(tokenize(sentence)):
         return 1
     return 0
 
