@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import logging
+import mimetypes
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.agent import FALLBACK_REPLY, Agent
 from app.catalog import get_catalog
@@ -28,6 +32,17 @@ app = FastAPI(title="Assessment Recommender")
 # Catalog is local data, so loading it never depends on the LLM being reachable.
 _agent = Agent(get_catalog())
 log.info("catalog loaded: %d items", len(_agent.catalog))
+
+
+mimetypes.add_type("font/woff2", ".woff2")  # not in every platform's mimetypes table
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/", include_in_schema=False)
+def index() -> FileResponse:
+    # Minimal chat page (spec section 11). History lives in the browser; it only calls /chat.
+    return FileResponse(STATIC_DIR / "index.html", media_type="text/html")
 
 
 @app.get("/health", response_model=HealthResponse)

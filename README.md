@@ -26,6 +26,7 @@ A stateless service: each request carries the full conversation history. The ful
 
 - `GET /health` returns `{"status": "ok"}`.
 - `GET /health/details` (ours, not in the contract) reports catalog and index counts and whether the LLM endpoint answers a list-models call, checked at most every 15 s. `/health` never depends on it.
+- `GET /` serves a minimal chat page (`app/static/index.html`, no build step). It keeps the history in the browser, posts it in full to `/chat`, and locks input at the eighth user message.
 - `POST /chat` takes `{"messages": [{"role": "...", "content": "..."}]}` and returns `reply`, `recommendations` (empty or 1–10 items of `name`, `url`, `test_type`) and `end_of_conversation`.
 
 Limits: at most 8 turns per conversation, 30 seconds per call.
