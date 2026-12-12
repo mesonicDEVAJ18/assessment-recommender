@@ -12,6 +12,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 COPY data ./data
+COPY index ./index
 
 # Shell form so ${PORT} expands at runtime (CONTRACT.md section 3, rule 2).
 CMD uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}

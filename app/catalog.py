@@ -72,6 +72,15 @@ class Catalog:
         return self.by_url(url) or self.by_name(name)
 
 
+def embed_text(a: Assessment) -> str:
+    """The exact text embedded for an item and stored as its Chroma document.
+
+    Name, test-type keys and description only (spec section 05): job levels,
+    languages and duration are matched as exact filters instead.
+    """
+    return f"{a.name}. {', '.join(a.keys)}. {a.description}"
+
+
 def _parse(raw: dict) -> Assessment:
     keys = list(raw.get("keys") or [])
     return Assessment(
