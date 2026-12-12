@@ -42,6 +42,7 @@ Breaking any of these makes the submission unevaluable. Run `./scripts/validate_
   - `POST /chat` takes `{"messages": [{"role": "user"|"assistant", "content": str}, ...]}`; the last message is always from the user.
   - Response has exactly `reply` (string), `recommendations` (array, never `null`: `[]` while clarifying or refusing, else 1–10 items) and `end_of_conversation` (bool, `true` only when the task is complete).
   - Each recommendation is `{name, url, test_type}`: `url` must be a `link` from `data/shl_product_catalog.json`; `test_type` is the letter codes from the item's catalog `keys`, comma-separated (e.g. `"C, K"`): A Ability & Aptitude, B Biodata & Situational Judgment, C Competencies, D Development & 360, E Assessment Exercises, K Knowledge & Skills, P Personality & Behavior, S Simulations.
+- **Our extra routes** (not in the contract; the evaluator never calls them): `GET /health/details` ([app/status.py](app/status.py)) and the chat page at `GET /` with its assets under `/static` ([app/static/](app/static/)). They must never change `/health` or `/chat`. The live check behind `/health/details` uses the free list-models call, at most every 15 s and only when the route is opened. Call `note_llm_success()` from `app/status.py` after every successful LLM or embedding call so its last-success time stays true. The page fetches nothing from outside: the font is committed.
 - **Limits**: 30 s per `/chat` call; at most 8 user turns. Never reject a long history; always respond normally.
 - **Vector search (only if used)**: Chroma embedded mode only (`PersistentClient`/`EphemeralClient`), `chromadb` pinned to an exact version, `text-embedding-3-small` through `OPENAI_BASE_URL` with one consistent `dimensions`, never Chroma's default embedder or any local model, telemetry off (`Settings(anonymized_telemetry=False)`). Index either committed (Option A: one `PersistentClient` dir ≤ 50 MB, built from the unmodified catalog, model and dimensions in collection metadata, embedded text stored as documents, rebuild script at `scripts/build_index.py`, included in the image) or built at startup (Option B: still within 120 s, and `/health` still 200 if embedding fails).
 
@@ -67,6 +68,7 @@ Breaking any of these makes the submission unevaluable. Run `./scripts/validate_
 - Write every commit message as a single line. No body, no trailers.
 - Keep it short and specific: one line saying what changed.
 - When the commit addresses a GitHub issue, reference it in the same line with `Resolves #<number>`. Prefer this whenever an issue exists.
+- Work goes straight to `main`, with no branches and one isolated commit per issue. Other sessions may be editing the same tree at the same time. Stage explicit paths only (never `git add -A` or `git add .`). Check `git diff` on each shared file before staging it, and leave files you didn't touch alone.
 
 Examples:
 
