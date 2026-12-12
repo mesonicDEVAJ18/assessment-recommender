@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any, Dict, List, Optional, Sequence
@@ -84,6 +85,44 @@ class Turn:
     picks: List[Assessment] = field(default_factory=list)
 
 
+COST_HEADERS = ("x-litellm-response-cost", "x-litellm-response-cost-usd")
+
+
+def usage_fields(resp: Any, raw: Any) -> Dict[str, Any]:
+    """Token counts and LiteLLM's cost header, None where the endpoint gives nothing."""
+    usage = getattr(resp, "usage", None)
+    details = getattr(usage, "prompt_tokens_details", None)
+    cost = None
+    headers = getattr(raw, "headers", None) or {}
+    for name in COST_HEADERS:
+        try:
+            value = headers.get(name)
+        except Exception:
+            value = None
+        if value:
+            try:
+                cost = float(value)
+                break
+            except (TypeError, ValueError):
+                pass
+    return {
+        "prompt_tokens": getattr(usage, "prompt_tokens", None),
+        "completion_tokens": getattr(usage, "completion_tokens", None),
+        "cached_tokens": getattr(details, "cached_tokens", None),
+        "cost_usd": cost,
+    }
+
+
+def log_llm_call(ok: bool, seconds: float, resp: Any = None, raw: Any = None) -> None:
+    """One INFO line per chat call, so spend against the 5 USD budget is visible (spec 10)."""
+    f = usage_fields(resp, raw)
+    log.info(
+        "llm_call model=%s ok=%s prompt_tokens=%s completion_tokens=%s cached_tokens=%s cost_usd=%s seconds=%.2f",
+        CHAT_MODEL, str(ok).lower(), f["prompt_tokens"], f["completion_tokens"],
+        f["cached_tokens"], f["cost_usd"], seconds,
+    )
+
+
 def parse_json_object(text: str) -> Dict[str, Any]:
     """The JSON object in a model reply: plain, fenced in ``` or wrapped in prose."""
     text = (text or "").strip()
@@ -107,6 +146,8 @@ def understand_turn(
     ids = candidate_ids(candidates)
     reply_number = sum(1 for m in messages if m.role == "assistant") + 1
     prompt = build_messages(compress_history(messages, catalog), candidates, reply_number)
+    start = time.perf_counter()
+    raw = resp = None
     try:
         raw = get_client().chat.completions.with_raw_response.create(
             model=CHAT_MODEL,
@@ -119,8 +160,10 @@ def understand_turn(
         content = resp.choices[0].message.content or ""
         understanding = TurnUnderstanding.model_validate(parse_json_object(content))
     except Exception as exc:  # network, timeout, auth, empty choices, bad JSON, validation
+        log_llm_call(ok=False, seconds=time.perf_counter() - start, resp=resp, raw=raw)
         log.warning("turn understanding failed, using search-only fallback: %s", type(exc).__name__)
         return None
+    log_llm_call(ok=True, seconds=time.perf_counter() - start, resp=resp, raw=raw)
     note_llm_success()
     picks: List[Assessment] = []
     for cid in understanding.picks:
