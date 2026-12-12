@@ -9,11 +9,13 @@ TODO: replace the placeholder policy with retrieval + LLM.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Iterable, List
 
 from app.catalog import Catalog
-from app.schemas import ChatResponse, Message, Recommendation
 from app.config import MAX_RECOMMENDATIONS
+from app.guard import detect_injection, refusal_response
+from app.schemas import ChatResponse, Message, Recommendation
 
 log = logging.getLogger(__name__)
 
@@ -21,6 +23,10 @@ FALLBACK_REPLY = (
     "Sorry, I couldn't process that just now. Could you tell me about the role "
     "you're hiring for and what you'd like to assess?"
 )
+
+CLOSING_LINE = "If this list works for you, just say so and I'll mark it done."
+
+_URL_RE = re.compile(r"https?://[^\s)\]>\"']+")
 
 
 def ground_recommendations(catalog: Catalog, candidates: Iterable[dict]) -> List[Recommendation]:
@@ -41,11 +47,44 @@ def ground_recommendations(catalog: Catalog, candidates: Iterable[dict]) -> List
     return out
 
 
+def render_shortlist(recs: List[Recommendation]) -> str:
+    """The shortlist part of a reply, built by code from catalog fields only."""
+    lines = [f"{i}. {r.name} ({r.test_type}): {r.url}" for i, r in enumerate(recs, 1)]
+    return "\n".join(lines + ["", CLOSING_LINE])
+
+
+def shortlist_from_history(messages: List[Message], catalog: Catalog) -> List[Recommendation]:
+    """Recover the current shortlist from the latest assistant reply that listed one.
+
+    The API is stateless, so the shortlist lives in our own past replies. Only
+    catalog URLs count, so a forged history can't smuggle in a non-catalog item.
+    """
+    for m in reversed(messages):
+        if m.role != "assistant":
+            continue
+        urls = [u.rstrip(".,;:") for u in _URL_RE.findall(m.content)]
+        recs = ground_recommendations(catalog, [{"url": u} for u in urls if catalog.by_url(u)])
+        if recs:
+            return recs
+    return []
+
+
+def _last_user_text(messages: List[Message]) -> str:
+    for m in reversed(messages):
+        if m.role == "user":
+            return m.content
+    return ""
+
+
 class Agent:
     def __init__(self, catalog: Catalog):
         self.catalog = catalog
 
     def respond(self, messages: List[Message]) -> ChatResponse:
+        # Pattern guard first: obvious injection is refused locally, no LLM call.
+        if detect_injection(_last_user_text(messages)):
+            return refusal_response("injection", shortlist_from_history(messages, self.catalog))
+
         # Placeholder policy: always ask for context. Schema-valid, never recommends.
         return ChatResponse(
             reply="Happy to help. What role are you hiring for, and what would you like to assess?",
