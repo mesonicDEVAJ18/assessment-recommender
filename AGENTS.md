@@ -12,3 +12,9 @@ Examples:
 Add catalog loader for Individual Test Solutions
 Add /chat endpoint with stateless history handling, Resolves #3
 ```
+
+## Tests
+
+- Always run tests in parallel (e.g. `pytest -n auto` via pytest-xdist).
+- Keep every test fast: mock network calls, LLM calls and other slow I/O; never let a test hang or run long. Use timeouts (e.g. pytest-timeout) as a guard.
+- Run the full suite before committing, and keep it optimised so the whole run stays quick.

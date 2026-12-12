@@ -42,10 +42,30 @@ These models are available on the OpenAI-compatible endpoint at `OPENAI_BASE_URL
 ## Running locally
 
 ```bash
-cp .env.example .env   # fill in OPENAI_API_KEY and OPENAI_BASE_URL
+cp .env.example .env                      # fill in OPENAI_API_KEY and OPENAI_BASE_URL
+python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt   # bin/ on macOS/Linux
+.venv/Scripts/python -m uvicorn app.main:app --port 8000
+.venv/Scripts/python -m pytest -q         # contract tests, no LLM calls
 ```
 
-Start commands will be added with the implementation.
+With Docker (how the evaluator runs it):
+
+```bash
+docker build -t assessment-recommender .
+docker run --env-file .env -e PORT=8000 -p 8000:8000 assessment-recommender
+```
+
+## Code layout
+
+```
+app/main.py      # FastAPI routes; /chat never returns a non-schema response
+app/schemas.py   # request/response models (contract section 4)
+app/catalog.py   # catalog loading, test_type codes, URL whitelist
+app/agent.py     # conversation policy + grounding of recommendations to the catalog
+app/llm.py       # lazy OpenAI-compatible client (OPENAI_BASE_URL)
+app/config.py    # env vars and limits
+tests/           # contract tests
+```
 
 ## Validation
 
